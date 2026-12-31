@@ -1,0 +1,83 @@
+export const API_ENDPOINTS = {
+  AUTH: {
+    LOGIN: "/auth/login",
+    REGISTER: "/auth/register",
+    PROFILE: "/auth/profile",
+    CHANGE_PIN: "/auth/pin",
+  },
+  DASHBOARD: "/dashboard",
+  SETTINGS: "/settings",
+  CATEGORIES: {
+    LIST: "/categories",
+    CREATE: "/categories",
+  },
+  PRODUCTS: {
+    LIST: "/products",
+    DETAIL: (id) => `/products/${id}`,
+    CREATE: "/products",
+    UPDATE: (id) => `/products/${id}`,
+    DELETE: (id) => `/products/${id}`,
+    BATCHES: (id) => `/products/${id}/batches`,
+    STOCK_IN: (id) => `/products/${id}/stock-in`,
+    STOCK_OUT: (id) => `/products/${id}/stock-out`,
+  },
+  STOCK_MOVEMENTS: {
+    UPDATE: (id) => `/stock-movements/${id}`,
+  },
+  CUSTOMERS: {
+    LIST: "/customers",
+    CREATE: "/customers",
+    UPDATE: (id) => `/customers/${id}`,
+    DELETE: (id) => `/customers/${id}`,
+  },
+  SUPPLIERS: {
+    LIST: "/suppliers",
+    CREATE: "/suppliers",
+    UPDATE: (id) => `/suppliers/${id}`,
+    DELETE: (id) => `/suppliers/${id}`,
+  },
+  USERS: {
+    LIST: "/users",
+    CREATE: "/users",
+    UPDATE: (id) => `/users/${id}`,
+    DELETE: (id) => `/users/${id}`,
+  },
+  SALES: {
+    LIST: "/sales",
+    DETAIL: (id) => `/sales/${id}`,
+    CREATE: "/sales",
+    UPDATE: (id) => `/sales/${id}`,
+    DELETE: (id) => `/sales/${id}`,
+  },
+  PURCHASES: {
+    LIST: "/purchases",
+    CREATE: "/purchases",
+  },
+  STOCK_OPNAMES: {
+    LIST: "/stock-opnames",
+    CREATE: "/stock-opnames",
+  },
+  FINANCE: {
+    RECEIVABLES: "/finance/receivables",
+    RECEIVABLE_CREATE: "/finance/receivables",
+    RECEIVABLE_UPDATE: (id) => `/finance/receivables/${id}`,
+    PAYABLES: "/finance/payables",
+    PAYABLE_CREATE: "/finance/payables",
+    PAYABLE_UPDATE: (id) => `/finance/payables/${id}`,
+    PAYABLE_DELETE: (id) => `/finance/payables/${id}`,
+    PAYMENTS: "/finance/payments",
+    PAYMENT_UPDATE: (id) => `/finance/payments/${id}`,
+    PAYMENT_DELETE: (id) => `/finance/payments/${id}`,
+    CASH: "/finance/cash",
+    CASH_UPDATE: (id) => `/finance/cash/${id}`,
+    CASH_DELETE: (id) => `/finance/cash/${id}`,
+  },
+  REPORTS: {
+    PROFIT: "/reports/profit",
+  },
+  TRASH: {
+    LIST: "/trash",
+    RESTORE: "/trash/restore",
+    DELETE: (type, id) => `/trash/${type}/${id}`,
+  },
+};
