@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Store, Lock, User, KeyRound, Loader2 } from "lucide-react";
+import { Lock, User, KeyRound, Loader2, Download, Smartphone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import Modal from "@/components/ui/Modal";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -16,6 +17,47 @@ export default function LoginPage() {
     password: "",
     pin: "",
   });
+
+  // PWA Install Prompt state
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+    setIsInstalled(standalone);
+
+    const handleBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+      toast.success("Vipers Kasir berhasil diinstal!");
+    };
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === "accepted") {
+        setDeferredPrompt(null);
+      }
+      return;
+    }
+    setInstallGuideOpen(true);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -40,12 +82,14 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1B4332] via-[#2D6A4F] to-[#081C15] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-[#1B4332] via-[#2D6A4F] to-[#081C15] flex items-center justify-center p-4 relative">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 sm:p-8">
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-14 h-14 rounded-2xl bg-[#1B4332] text-white flex items-center justify-center shadow-lg mb-3">
-            <Store className="w-7 h-7" />
-          </div>
+          <img
+            src="/icon.svg"
+            alt="Logo Vipers Kasir"
+            className="w-16 h-16 aspect-square object-contain rounded-2xl shadow-lg mb-3"
+          />
           <h1 className="text-xl font-bold text-slate-800">Vipers Kasir</h1>
           <p className="text-xs text-slate-500 mt-1">
             Aplikasi Kasir Internal, Stok FIFO & Keuangan
@@ -150,6 +194,64 @@ export default function LoginPage() {
           </p>
         </div>
       </div>
+
+      {/* Floating PWA Install Button */}
+      {!isInstalled && (
+        <button
+          type="button"
+          onClick={handleInstallPwa}
+          className="fixed bottom-5 right-5 z-40 flex items-center gap-2.5 pl-2.5 pr-4 py-2 rounded-2xl bg-white/95 backdrop-blur-md text-slate-800 shadow-2xl border border-white/60 hover:scale-[1.03] active:scale-95 transition-all"
+        >
+          <img
+            src="/icon.svg"
+            alt="Install Vipers Kasir"
+            className="w-8 h-8 aspect-square object-contain shrink-0 rounded-lg"
+          />
+          <div className="text-left leading-tight">
+            <p className="text-xs font-bold text-[#1B4332]">Install Aplikasi</p>
+            <p className="text-[10px] text-slate-500">Buka lebih cepat & offline</p>
+          </div>
+          <Download className="w-4 h-4 text-[#1B4332] ml-1 shrink-0" />
+        </button>
+      )}
+
+      {/* Manual Install Guide Modal (fallback for iOS / desktop browsers without prompt) */}
+      <Modal
+        isOpen={installGuideOpen}
+        onClose={() => setInstallGuideOpen(false)}
+        title="Install Vipers Kasir (PWA)"
+        size="sm"
+      >
+        <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
+          <div className="flex items-center gap-3 p-3 rounded-2xl bg-emerald-50/70 border border-emerald-100">
+            <img
+              src="/icon.svg"
+              alt="Logo Vipers Kasir"
+              className="w-12 h-12 aspect-square object-contain shrink-0 rounded-xl"
+            />
+            <div>
+              <p className="font-bold text-slate-800 text-sm">Vipers Kasir</p>
+              <p className="text-[11px] text-slate-500">Aplikasi Kasir & Keuangan Offline-Ready</p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <p className="font-semibold text-slate-800 flex items-center gap-1.5">
+              <Smartphone className="w-4 h-4 text-[#1B4332]" />
+              Cara Install Manual:
+            </p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>
+                <strong>Android / Chrome Desktop:</strong> Klik ikon menu browser (⋮) lalu pilih{" "}
+                <strong>Install app / Tambahkan ke Layar Utama</strong>.
+              </li>
+              <li>
+                <strong>iPhone / iPad (Safari):</strong> Ketuk ikon <strong>Share</strong> (kotak dengan panah ke atas) lalu pilih{" "}
+                <strong>Add to Home Screen</strong>.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
