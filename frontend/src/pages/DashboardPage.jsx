@@ -23,9 +23,20 @@ import {
   ChevronRight,
   Loader2,
 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from "recharts";
 import { request } from "@/utils/request";
 import { API_ENDPOINTS } from "@/utils/endpoints";
-import { formatRupiah } from "@/utils/format";
+import { formatRupiah, formatDate } from "@/utils/format";
 import { useAuth } from "@/context/AuthContext";
 import Modal from "@/components/ui/Modal";
 import Badge from "@/components/ui/Badge";
@@ -113,15 +124,28 @@ export default function DashboardPage() {
   const monthRev = Number(data?.month?.revenue || 0);
   const targetPct = target > 0 ? Math.min(100, Math.round((monthRev / target) * 100)) : 0;
 
-  // Prepare 7-day chart bars
-  const max7Day = Math.max(1, ...(data?.sales_7_days || []).map((d) => Number(d.revenue)));
+  // Prepare 7-day chart data
+  const sales7DaysData = (data?.sales_7_days || []).map((d) => ({
+    label: formatDate(d.date, "dd MMM"),
+    revenue: Number(d.revenue || 0),
+    count: Number(d.count || 0),
+  }));
 
-  // Prepare 12-month trend
+  // Prepare 12-month trend data
   const trendMap = new Map((data?.trend_12_months || []).map((m) => [Number(m.month_num), m]));
-  const maxTrend = Math.max(
-    1,
-    ...(data?.trend_12_months || []).map((m) => Number(m[trendMetric] || 0))
-  );
+  const trend12Data = MONTH_NAMES.map((mName, idx) => {
+    const item = trendMap.get(idx + 1);
+    return {
+      month: mName,
+      value: Number(item?.[trendMetric] || 0),
+    };
+  });
+
+  const formatCompactRp = (val) => {
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1).replace(".0", "")}jt`;
+    if (val >= 1_000) return `${Math.round(val / 1_000)}rb`;
+    return String(val);
+  };
 
   const kpiCards = [
     { label: "Laba Bersih (bln)", value: data?.month?.net_profit, icon: TrendingUp, to: "/reports" },
@@ -284,26 +308,57 @@ export default function DashboardPage() {
         {/* 7-Day Sales */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
           <h3 className="text-sm font-bold text-slate-800 mb-4">Penjualan 7 Hari Terakhir</h3>
-          {data?.sales_7_days?.length ? (
-            <div className="grid grid-cols-7 gap-2 items-end h-40 pt-4">
-              {data.sales_7_days.map((d) => {
-                const h = Math.max(8, Math.round((Number(d.revenue) / max7Day) * 100));
-                const dayLabel = new Date(d.date).getDate();
-                return (
-                  <div key={d.date} className="flex flex-col items-center h-full justify-end gap-1.5">
-                    <div className="w-full bg-slate-100 rounded-lg h-full flex items-end overflow-hidden" title={formatRupiah(d.revenue)}>
-                      <div
-                        className="w-full bg-[#1B4332] rounded-lg transition-all duration-500"
-                        style={{ height: `${h}%` }}
-                      />
-                    </div>
-                    <span className="text-[11px] font-medium text-slate-500">{dayLabel}</span>
-                  </div>
-                );
-              })}
+          {sales7DaysData.length > 0 ? (
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={sales7DaysData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="emeraldArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#1B4332" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#1B4332" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 11, fill: "#64748B" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={formatCompactRp}
+                    tick={{ fontSize: 11, fill: "#64748B" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    content={({ active, payload, label }) => {
+                      if (!active || !payload?.length) return null;
+                      const row = payload[0].payload;
+                      return (
+                        <div className="bg-white shadow-xl border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                          <p className="font-bold text-slate-800">{label}</p>
+                          <p className="text-[#1B4332] font-extrabold mt-0.5">
+                            {formatRupiah(row.revenue)}
+                          </p>
+                          <p className="text-[11px] text-slate-500">{row.count} transaksi</p>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="revenue"
+                    stroke="#1B4332"
+                    strokeWidth={2.5}
+                    fill="url(#emeraldArea)"
+                    activeDot={{ r: 5, fill: "#1B4332", stroke: "#fff", strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
             </div>
           ) : (
-            <p className="text-xs text-slate-400 py-12 text-center">Belum ada transaksi 7 hari terakhir</p>
+            <p className="text-xs text-slate-400 py-16 text-center">Belum ada transaksi 7 hari terakhir</p>
           )}
         </div>
 
@@ -333,25 +388,47 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-12 gap-1.5 items-end h-40 pt-4">
-            {MONTH_NAMES.map((mName, idx) => {
-              const item = trendMap.get(idx + 1);
-              const val = Number(item?.[trendMetric] || 0);
-              const h = val > 0 ? Math.max(8, Math.round((val / maxTrend) * 100)) : 4;
-              return (
-                <div key={mName} className="flex flex-col items-center h-full justify-end gap-1.5">
-                  <div className="w-full h-full flex items-end" title={`${mName}: ${formatRupiah(val)}`}>
-                    <div
-                      className={`w-full rounded-t-md transition-all ${
-                        val > 0 ? "bg-[#2D6A4F]" : "bg-slate-100"
-                      }`}
-                      style={{ height: `${h}%` }}
-                    />
-                  </div>
-                  <span className="text-[10px] text-slate-500">{mName}</span>
-                </div>
-              );
-            })}
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={trend12Data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                <XAxis
+                  dataKey="month"
+                  tick={{ fontSize: 11, fill: "#64748B" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tickFormatter={formatCompactRp}
+                  tick={{ fontSize: 11, fill: "#64748B" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={{ fill: "#F1F5F9", radius: 6 }}
+                  content={({ active, payload, label }) => {
+                    if (!active || !payload?.length) return null;
+                    return (
+                      <div className="bg-white shadow-xl border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                        <p className="font-bold text-slate-800">{label}</p>
+                        <p className="text-[#1B4332] font-extrabold mt-0.5">
+                          {formatRupiah(payload[0].value)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {trendMetric === "revenue" ? "Omset" : "Laba Kotor"}
+                        </p>
+                      </div>
+                    );
+                  }}
+                />
+                <Bar
+                  dataKey="value"
+                  fill="#2D6A4F"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={28}
+                />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
       </div>
