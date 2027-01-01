@@ -818,7 +818,36 @@ app.get("/api/products/:id/batches", authMiddleware, async (req, res, next) => {
        LIMIT 100`,
       [productId]
     );
-    res.json({ success: true, data: { batches, movements } });
+    const [[batchStats]] = await pool.query(
+      `SELECT
+         COALESCE(SUM(remaining_qty), 0) AS total_stock,
+         SUM(CASE WHEN remaining_qty > 0 THEN 1 ELSE 0 END) AS active_batches,
+         COALESCE(SUM(remaining_qty * buy_price), 0) AS total_value
+       FROM stock_batches WHERE product_id = ?`,
+      [productId]
+    );
+    const [[outStats]] = await pool.query(
+      `SELECT COALESCE(ABS(SUM(CASE WHEN qty_change < 0 THEN qty_change ELSE 0 END)), 0) AS total_out_qty
+       FROM stock_movements WHERE product_id = ?`,
+      [productId]
+    );
+
+    const totalStock = Number(batchStats?.total_stock || 0);
+    const totalValue = Number(batchStats?.total_value || 0);
+    res.json({
+      success: true,
+      data: {
+        batches,
+        movements,
+        summary: {
+          total_stock: totalStock,
+          active_batches: Number(batchStats?.active_batches || 0),
+          total_value: totalValue,
+          avg_hpp: totalStock > 0 ? totalValue / totalStock : 0,
+          total_out_qty: Number(outStats?.total_out_qty || 0),
+        },
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -1586,6 +1615,7 @@ app.get("/api/finance/receivables", authMiddleware, async (req, res, next) => {
   try {
     const { page, limit, offset } = parsePagination(req.query);
     const statusFilter = sanitizeStr(req.query.status) || "belum_lunas";
+    const groupBy = sanitizeStr(req.query.group_by) || "invoice";
     const search = sanitizeStr(req.query.search);
 
     const conditions = ["s.deleted_at IS NULL", "s.payment_method = 'piutang'"];
@@ -1611,6 +1641,45 @@ app.get("/api/finance/receivables", authMiddleware, async (req, res, next) => {
       params
     );
 
+    if (groupBy === "customer") {
+      const [rows] = await pool.query(
+        `SELECT
+           COALESCE(c.id, 0) AS customer_id,
+           COALESCE(c.name, 'Umum') AS customer_name,
+           COUNT(*) AS invoice_count,
+           SUM(s.total_amount) AS total_amount,
+           SUM(s.total_amount - s.paid_amount) AS remaining_amount,
+           SUM(CASE WHEN s.status = 'belum_lunas' AND s.due_date IS NOT NULL AND s.due_date < CURDATE() THEN 1 ELSE 0 END) AS overdue_count
+         FROM sales s
+         LEFT JOIN customers c ON c.id = s.customer_id
+         ${where}
+         GROUP BY COALESCE(c.id, 0), COALESCE(c.name, 'Umum')
+         ORDER BY remaining_amount DESC`,
+        params
+      );
+      return sendPaginated(res, rows, rows.length, 1, rows.length || 10, { total_unpaid: Number(summary.total_unpaid) });
+    }
+
+    if (groupBy === "product") {
+      const [rows] = await pool.query(
+        `SELECT
+           si.product_id,
+           si.product_name,
+           si.unit,
+           SUM(si.qty) AS total_qty,
+           COUNT(DISTINCT s.id) AS invoice_count,
+           SUM(si.subtotal) AS total_amount
+         FROM sale_items si
+         JOIN sales s ON s.id = si.sale_id
+         LEFT JOIN customers c ON c.id = s.customer_id
+         ${where}
+         GROUP BY si.product_id, si.product_name, si.unit
+         ORDER BY total_amount DESC`,
+        params
+      );
+      return sendPaginated(res, rows, rows.length, 1, rows.length || 10, { total_unpaid: Number(summary.total_unpaid) });
+    }
+
     const [[{ total }]] = await pool.query(
       `SELECT COUNT(*) AS total FROM sales s LEFT JOIN customers c ON c.id = s.customer_id ${where}`,
       params
@@ -1619,7 +1688,8 @@ app.get("/api/finance/receivables", authMiddleware, async (req, res, next) => {
     const [rows] = await pool.query(
       `SELECT s.*, COALESCE(c.name, 'Umum') AS customer_name, c.phone AS customer_phone,
          (s.total_amount - s.paid_amount) AS remaining_amount,
-         (CASE WHEN s.status = 'belum_lunas' AND s.due_date IS NOT NULL AND s.due_date < CURDATE() THEN 1 ELSE 0 END) AS is_overdue
+         (CASE WHEN s.status = 'belum_lunas' AND s.due_date IS NOT NULL AND s.due_date < CURDATE() THEN 1 ELSE 0 END) AS is_overdue,
+         (SELECT GROUP_CONCAT(CONCAT(si.product_name, ' (', si.qty, ')') SEPARATOR ', ') FROM sale_items si WHERE si.sale_id = s.id) AS items_summary
        FROM sales s
        LEFT JOIN customers c ON c.id = s.customer_id
        ${where}
@@ -1812,6 +1882,72 @@ app.delete("/api/finance/payables/:id", authMiddleware, async (req, res, next) =
   try {
     await pool.query(`UPDATE purchases SET deleted_at = NOW() WHERE id = ?`, [req.params.id]);
     res.json({ success: true, message: "Hutang supplier berhasil dihapus" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get("/api/finance/payments-recap", authMiddleware, async (req, res, next) => {
+  try {
+    const period = sanitizeStr(req.query.period) || "all";
+    const methodFilter = sanitizeStr(req.query.method) || "all";
+    const refDate = formatDateOnly(req.query.date);
+
+    const conditions = ["deleted_at IS NULL"];
+    const params = [];
+
+    if (period === "daily") {
+      conditions.push("DATE(transaction_date) = ?");
+      params.push(refDate);
+    } else if (period === "weekly") {
+      conditions.push("YEARWEEK(transaction_date, 1) = YEARWEEK(?, 1)");
+      params.push(refDate);
+    } else if (period === "monthly") {
+      conditions.push("YEAR(transaction_date) = YEAR(?) AND MONTH(transaction_date) = MONTH(?)");
+      params.push(refDate, refDate);
+    }
+
+    if (methodFilter !== "all") {
+      conditions.push("LOWER(payment_method) = ?");
+      params.push(methodFilter.toLowerCase());
+    }
+
+    const where = `WHERE ${conditions.join(" AND ")}`;
+
+    const [[totals]] = await pool.query(
+      `SELECT
+         COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) AS total_in,
+         COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) AS total_out,
+         COUNT(*) AS tx_count
+       FROM cash_transactions ${where}`,
+      params
+    );
+
+    const [byMethod] = await pool.query(
+      `SELECT
+         COALESCE(payment_method, 'Cash') AS method,
+         COALESCE(SUM(CASE WHEN type = 'in' THEN amount ELSE 0 END), 0) AS total_in,
+         COALESCE(SUM(CASE WHEN type = 'out' THEN amount ELSE 0 END), 0) AS total_out,
+         COUNT(*) AS tx_count
+       FROM cash_transactions ${where}
+       GROUP BY COALESCE(payment_method, 'Cash')
+       ORDER BY tx_count DESC`,
+      params
+    );
+
+    const totalIn = Number(totals.total_in || 0);
+    const totalOut = Number(totals.total_out || 0);
+
+    res.json({
+      success: true,
+      data: {
+        net_total: totalIn - totalOut,
+        total_in: totalIn,
+        total_out: totalOut,
+        tx_count: Number(totals.tx_count || 0),
+        by_method: byMethod,
+      },
+    });
   } catch (err) {
     next(err);
   }

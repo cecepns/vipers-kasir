@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
-import { Trash2, RefreshCw, BarChart3, FileSpreadsheet, Loader2 } from "lucide-react";
+import { Trash2, RefreshCw, BarChart3, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
 import { request } from "@/utils/request";
 import { API_ENDPOINTS } from "@/utils/endpoints";
 import { formatRupiah, formatDate } from "@/utils/format";
 import { exportProfitReportToExcel } from "@/utils/exportExcel";
+import EditInvoiceModal from "@/components/EditInvoiceModal";
 import { useDebounce } from "@/hooks/useDebounce";
 import DatePickerInput from "@/components/ui/DatePickerInput";
 import SearchInput from "@/components/ui/SearchInput";
@@ -26,6 +27,7 @@ export default function ReportsPage() {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [editingSaleId, setEditingSaleId] = useState(null);
 
   // Invoices table
   const [sales, setSales] = useState([]);
@@ -249,10 +251,18 @@ export default function ReportsPage() {
                   </span>
                 </p>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-sm font-extrabold text-slate-800">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-extrabold text-slate-800 mr-1">
                   {formatRupiah(s.total_amount)}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingSaleId(s.id)}
+                  className="p-2 rounded-lg text-slate-400 hover:text-[#1B4332] hover:bg-emerald-50"
+                  title="Edit Faktur"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => handleDeleteSale(s)}
@@ -275,6 +285,13 @@ export default function ReportsPage() {
           onLimitChange={setLimit}
         />
       </div>
+
+      <EditInvoiceModal
+        saleId={editingSaleId}
+        isOpen={Boolean(editingSaleId)}
+        onClose={() => setEditingSaleId(null)}
+        onSaved={loadReport}
+      />
     </div>
   );
 }

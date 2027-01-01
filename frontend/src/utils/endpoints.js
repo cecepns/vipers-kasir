@@ -66,6 +66,7 @@ export const API_ENDPOINTS = {
     PAYABLE_UPDATE: (id) => `/finance/payables/${id}`,
     PAYABLE_DELETE: (id) => `/finance/payables/${id}`,
     PAYMENTS: "/finance/payments",
+    PAYMENTS_RECAP: "/finance/payments-recap",
     PAYMENT_UPDATE: (id) => `/finance/payments/${id}`,
     PAYMENT_DELETE: (id) => `/finance/payments/${id}`,
     CASH: "/finance/cash",

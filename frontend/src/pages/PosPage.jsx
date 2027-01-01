@@ -24,6 +24,7 @@ import { useDebounce } from "@/hooks/useDebounce";
 import SearchInput from "@/components/ui/SearchInput";
 import SelectDropdown from "@/components/ui/SelectDropdown";
 import DatePickerInput from "@/components/ui/DatePickerInput";
+import QuickDateInput from "@/components/ui/QuickDateInput";
 import Modal from "@/components/ui/Modal";
 import SkeletonLoader from "@/components/ui/SkeletonLoader";
 import EmptyState from "@/components/ui/EmptyState";
@@ -592,21 +593,18 @@ export default function PosPage() {
         size="lg"
       >
         <form onSubmit={handleCheckout} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <DatePickerInput
-              label="Tanggal Transaksi"
-              selected={currentCart.sale_date}
-              onChange={(date) => updateCurrentTab({ sale_date: date })}
-              showTimeSelect
-            />
-            <SelectDropdown
-              label="Pelanggan"
-              options={customerOptions}
-              value={currentCart.customer_id}
-              onChange={(val) => updateCurrentTab({ customer_id: val })}
-              placeholder="Umum (tanpa pelanggan)"
-            />
-          </div>
+          <QuickDateInput
+            label="Tanggal Transaksi"
+            value={currentCart.sale_date}
+            onChange={(date) => updateCurrentTab({ sale_date: date })}
+          />
+          <SelectDropdown
+            label="Pelanggan"
+            options={customerOptions}
+            value={currentCart.customer_id}
+            onChange={(val) => updateCurrentTab({ customer_id: val })}
+            placeholder="Umum (tanpa pelanggan)"
+          />
 
           {/* Global Price Type */}
           <div>

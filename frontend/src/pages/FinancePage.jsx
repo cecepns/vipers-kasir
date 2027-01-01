@@ -9,6 +9,9 @@ import {
   HandCoins,
   ArrowUpRight,
   ArrowDownLeft,
+  Calendar,
+  CalendarX2,
+  CreditCard,
   Loader2,
 } from "lucide-react";
 import { request } from "@/utils/request";
@@ -23,6 +26,7 @@ import Modal from "@/components/ui/Modal";
 import Badge from "@/components/ui/Badge";
 import EmptyState from "@/components/ui/EmptyState";
 import SkeletonLoader from "@/components/ui/SkeletonLoader";
+import EditInvoiceModal from "@/components/EditInvoiceModal";
 import { confirmAction } from "@/components/ui/ConfirmToast";
 
 const TABS = [
@@ -39,6 +43,27 @@ const STATUS_FILTERS = [
   { value: "semua", label: "Semua" },
 ];
 
+const RECEIVABLE_GROUPS = [
+  { id: "invoice", label: "Per Faktur" },
+  { id: "customer", label: "Per Pelanggan" },
+  { id: "product", label: "Per Barang" },
+];
+
+const PAY_RECAP_PERIODS = [
+  { id: "all", label: "Semua" },
+  { id: "daily", label: "Harian" },
+  { id: "weekly", label: "Mingguan" },
+  { id: "monthly", label: "Bulanan" },
+];
+
+const PAY_RECAP_METHODS = [
+  { id: "all", label: "Semua" },
+  { id: "cash", label: "Cash" },
+  { id: "transfer", label: "Transfer" },
+  { id: "qris", label: "QRIS" },
+  { id: "debit", label: "Debit" },
+];
+
 const CASH_CATEGORIES = [
   { value: "modal", label: "Modal Masuk" },
   { value: "biaya", label: "Biaya Operasional" },
@@ -53,12 +78,24 @@ const PAY_METHODS = [
   { value: "debit", label: "Debit" },
 ];
 
+const getInitials = (name = "U") =>
+  name
+    .split(" ")
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || "")
+    .join("");
+
 export default function FinancePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get("tab") || "piutang";
 
   const [tab, setTab] = useState(initialTab);
   const [statusFilter, setStatusFilter] = useState("belum_lunas");
+  const [groupBy, setGroupBy] = useState("invoice");
+  const [payPeriod, setPayPeriod] = useState("all");
+  const [payMethodFilter, setPayMethodFilter] = useState("all");
+  const [payRecap, setPayRecap] = useState(null);
+
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 350);
   const [page, setPage] = useState(1);
@@ -72,6 +109,9 @@ export default function FinancePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // Edit Invoice Modal (for any INV-...)
+  const [editingSaleId, setEditingSaleId] = useState(null);
+
   // Payment Modal (Create & Edit)
   const [payModal, setPayModal] = useState(null);
   const [editingPayment, setEditingPayment] = useState(null);
@@ -83,7 +123,7 @@ export default function FinancePage() {
   });
 
   // Piutang / Hutang CRUD Modal
-  const [debtModal, setDebtModal] = useState(null); // { mode: 'piutang' | 'hutang', editing: row | null }
+  const [debtModal, setDebtModal] = useState(null);
   const [debtForm, setDebtForm] = useState({
     contact_id: null,
     date: new Date(),
@@ -136,6 +176,7 @@ export default function FinancePage() {
           limit,
           search: debouncedSearch,
           status: statusFilter,
+          group_by: groupBy,
         });
         setExtraInfo({ total_unpaid: res.total_unpaid || 0 });
       } else if (tab === "hutang") {
@@ -147,11 +188,19 @@ export default function FinancePage() {
         });
         setExtraInfo({ total_unpaid: res.total_unpaid || 0 });
       } else if (tab === "pembayaran") {
-        res = await request.get(API_ENDPOINTS.FINANCE.PAYMENTS, {
-          page,
-          limit,
-          search: debouncedSearch,
-        });
+        const [recapRes, listRes] = await Promise.all([
+          request.get(API_ENDPOINTS.FINANCE.PAYMENTS_RECAP, {
+            period: payPeriod,
+            method: payMethodFilter,
+          }),
+          request.get(API_ENDPOINTS.FINANCE.PAYMENTS, {
+            page,
+            limit,
+            search: debouncedSearch,
+          }),
+        ]);
+        setPayRecap(recapRes.data || null);
+        res = listRes;
       } else {
         res = await request.get(API_ENDPOINTS.FINANCE.CASH, {
           page,
@@ -167,11 +216,11 @@ export default function FinancePage() {
     } finally {
       setLoading(false);
     }
-  }, [tab, page, limit, debouncedSearch, statusFilter]);
+  }, [tab, page, limit, debouncedSearch, statusFilter, groupBy, payPeriod, payMethodFilter]);
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, statusFilter, limit]);
+  }, [debouncedSearch, statusFilter, groupBy, payPeriod, payMethodFilter, limit]);
 
   useEffect(() => {
     fetchData();
@@ -434,6 +483,8 @@ export default function FinancePage() {
     ...suppliers.map((s) => ({ value: s.id, label: s.name })),
   ];
 
+  const statusLabel = STATUS_FILTERS.find((s) => s.value === statusFilter)?.label || "Semua";
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -490,7 +541,132 @@ export default function FinancePage() {
         ))}
       </div>
 
-      {/* Summary Banner */}
+      {/* Piutang Sub-filters & Group Pills (Gambar 3) */}
+      {tab === "piutang" && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {STATUS_FILTERS.map((s) => (
+              <button
+                key={s.value}
+                type="button"
+                onClick={() => setStatusFilter(s.value)}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+                  statusFilter === s.value
+                    ? "bg-[#1B4332] text-white shadow-xs"
+                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {RECEIVABLE_GROUPS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setGroupBy(g.id)}
+                className={`py-2 rounded-xl text-xs font-semibold border transition ${
+                  groupBy === g.id
+                    ? "bg-emerald-50 text-[#1B4332] border-[#1B4332]/40"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Pembayaran Recap Filters & Cards (Gambar 4) */}
+      {tab === "pembayaran" && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {PAY_RECAP_PERIODS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPayPeriod(p.id)}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+                  payPeriod === p.id
+                    ? "bg-[#1B4332] text-white"
+                    : "bg-white border border-slate-200 text-slate-600"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {PAY_RECAP_METHODS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setPayMethodFilter(m.id)}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+                  payMethodFilter === m.id
+                    ? "bg-[#1B4332] text-white"
+                    : "bg-white border border-slate-200 text-slate-600"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {payRecap && (
+            <>
+              <div className="rounded-3xl bg-gradient-to-br from-[#1B4332] to-[#0D281D] text-white p-6">
+                <p className="text-xs text-emerald-200">
+                  Rekap Pembayaran · {PAY_RECAP_PERIODS.find((p) => p.id === payPeriod)?.label}
+                </p>
+                <p className="text-3xl font-extrabold mt-1">
+                  {formatRupiah(payRecap.net_total)}
+                </p>
+                <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-white/15">
+                  <div>
+                    <p className="text-xs text-emerald-200">Uang Masuk</p>
+                    <p className="text-sm sm:text-base font-bold">{formatRupiah(payRecap.total_in)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-emerald-200">Uang Keluar</p>
+                    <p className="text-sm sm:text-base font-bold">{formatRupiah(payRecap.total_out)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-emerald-200">Transaksi</p>
+                    <p className="text-sm sm:text-base font-bold">{payRecap.tx_count}</p>
+                  </div>
+                </div>
+              </div>
+
+              {payRecap.by_method?.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {payRecap.by_method.map((bm) => (
+                    <div key={bm.method} className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-1">
+                      <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5 text-[#1B4332]" />
+                        {bm.method}
+                      </p>
+                      <p className="text-xs font-bold text-emerald-600">
+                        +{formatRupiah(bm.total_in)}
+                      </p>
+                      <p className="text-xs font-bold text-rose-600">
+                        -{formatRupiah(bm.total_out)}
+                      </p>
+                      <p className="text-[11px] text-slate-400">{bm.tx_count} transaksi</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Summary Banner for Kas, Piutang, Hutang */}
       {tab === "kas" ? (
         <div className="space-y-3">
           <div className="rounded-3xl bg-gradient-to-br from-[#1B4332] to-[#0D281D] text-white p-6">
@@ -525,7 +701,7 @@ export default function FinancePage() {
           <div className="rounded-3xl bg-[#1B4332] text-white p-5 flex items-center justify-between">
             <div>
               <p className="text-xs text-emerald-200">
-                Total {tab === "piutang" ? "Piutang" : "Hutang"} ({statusFilter.replace("_", " ")})
+                {tab === "piutang" ? `Piutang · ${statusLabel}` : `Total Hutang (${statusLabel})`}
               </p>
               <p className="text-2xl sm:text-3xl font-extrabold mt-1">
                 {formatRupiah(extraInfo.total_unpaid || 0)}
@@ -536,7 +712,7 @@ export default function FinancePage() {
         )
       )}
 
-      {/* Filters & Table */}
+      {/* Filters & List */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row gap-3">
           <SearchInput
@@ -545,10 +721,10 @@ export default function FinancePage() {
             placeholder="Cari nomor faktur atau nama..."
             className="flex-1"
           />
-          {(tab === "piutang" || tab === "hutang") && (
+          {tab === "hutang" && (
             <div className="w-full sm:w-48">
               <SelectDropdown
-                options={STATUS_FILTERS}
+                options={STATUS_FILTERS.filter((s) => s.value !== "terlambat")}
                 value={statusFilter}
                 onChange={(val) => setStatusFilter(val || "belum_lunas")}
                 isSearchable={false}
@@ -563,29 +739,44 @@ export default function FinancePage() {
           <EmptyState icon={Wallet} title="Tidak ada data" description="Semua sudah beres atau belum ada catatan." />
         ) : (
           <div className="space-y-2.5">
+            {/* Piutang: Per Faktur */}
             {tab === "piutang" &&
+              groupBy === "invoice" &&
               items.map((row) => (
                 <div key={row.id} className="p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <p className="font-bold text-sm text-slate-800">{row.customer_name}</p>
-                      {row.is_overdue === 1 && <Badge variant="danger">Terlambat</Badge>}
-                      {row.status === "lunas" && <Badge variant="success">Lunas</Badge>}
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-full bg-emerald-50 text-[#1B4332] font-bold text-xs flex items-center justify-center shrink-0">
+                      {getInitials(row.customer_name)}
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {row.invoice_number} · Tgl {formatDate(row.sale_date)}
-                      {row.due_date && ` · Tempo ${formatDate(row.due_date)}`}
-                    </p>
-                    {row.notes && <p className="text-[11px] text-slate-400 mt-0.5">{row.notes}</p>}
+                    <div>
+                      <p className="font-bold text-sm text-slate-800">{row.customer_name}</p>
+                      <p className="text-xs text-slate-500">{row.invoice_number}</p>
+                      {row.items_summary && (
+                        <p className="text-xs text-slate-600 mt-0.5">{row.items_summary}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-3 mt-1 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          Tgl {formatDate(row.sale_date)}
+                        </span>
+                        {row.due_date && (
+                          <span className={`inline-flex items-center gap-1 ${row.is_overdue === 1 ? "text-rose-600 font-semibold" : ""}`}>
+                            <CalendarX2 className="w-3 h-3" />
+                            Jatuh tempo {formatDate(row.due_date)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
                   <div className="flex items-center justify-between sm:justify-end gap-2">
                     <div className="text-left sm:text-right mr-2">
                       <p className="text-sm font-extrabold text-rose-600">
                         {formatRupiah(row.remaining_amount)}
                       </p>
-                      <p className="text-[11px] text-slate-400">
-                        Total: {formatRupiah(row.total_amount)}
-                      </p>
+                      <div className="mt-0.5">
+                        {row.is_overdue === 1 && <Badge variant="danger">Terlambat</Badge>}
+                        {row.status === "lunas" && <Badge variant="success">Lunas</Badge>}
+                      </div>
                     </div>
                     {row.status === "belum_lunas" && (
                       <button
@@ -598,9 +789,13 @@ export default function FinancePage() {
                     )}
                     <button
                       type="button"
-                      onClick={() => openEditDebt("piutang", row)}
+                      onClick={() =>
+                        row.invoice_number?.startsWith("INV-")
+                          ? setEditingSaleId(row.id)
+                          : openEditDebt("piutang", row)
+                      }
                       className="p-2 rounded-lg text-slate-500 hover:text-[#1B4332] hover:bg-emerald-50"
-                      title="Edit Piutang"
+                      title="Edit Faktur / Piutang"
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
@@ -608,7 +803,7 @@ export default function FinancePage() {
                       type="button"
                       onClick={() => handleDeleteDebt("piutang", row)}
                       className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50"
-                      title="Hapus Piutang"
+                      title="Hapus"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -616,6 +811,43 @@ export default function FinancePage() {
                 </div>
               ))}
 
+            {/* Piutang: Per Pelanggan */}
+            {tab === "piutang" &&
+              groupBy === "customer" &&
+              items.map((row) => (
+                <div key={row.customer_id} className="p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-emerald-50 text-[#1B4332] font-bold text-xs flex items-center justify-center shrink-0">
+                      {getInitials(row.customer_name)}
+                    </div>
+                    <div>
+                      <p className="font-bold text-sm text-slate-800">{row.customer_name}</p>
+                      <p className="text-xs text-slate-500">{row.invoice_count} faktur</p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-extrabold text-rose-600">{formatRupiah(row.remaining_amount)}</p>
+                    {Number(row.overdue_count) > 0 && <Badge variant="danger">{row.overdue_count} terlambat</Badge>}
+                  </div>
+                </div>
+              ))}
+
+            {/* Piutang: Per Barang */}
+            {tab === "piutang" &&
+              groupBy === "product" &&
+              items.map((row) => (
+                <div key={row.product_id} className="p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-sm text-slate-800">{row.product_name}</p>
+                    <p className="text-xs text-slate-500">
+                      {row.total_qty} {row.unit} · {row.invoice_count} faktur
+                    </p>
+                  </div>
+                  <p className="text-sm font-extrabold text-[#1B4332]">{formatRupiah(row.total_amount)}</p>
+                </div>
+              ))}
+
+            {/* Hutang */}
             {tab === "hutang" &&
               items.map((row) => (
                 <div key={row.id} className="p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -670,6 +902,7 @@ export default function FinancePage() {
                 </div>
               ))}
 
+            {/* Pembayaran */}
             {tab === "pembayaran" &&
               items.map((row) => (
                 <div key={row.id} className="p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between gap-3">
@@ -703,6 +936,7 @@ export default function FinancePage() {
                 </div>
               ))}
 
+            {/* Kas & Bank */}
             {tab === "kas" &&
               items.map((row) => {
                 const isIn = row.type === "in";
@@ -762,6 +996,14 @@ export default function FinancePage() {
           onLimitChange={setLimit}
         />
       </div>
+
+      {/* Edit Invoice Modal (for INV-...) */}
+      <EditInvoiceModal
+        saleId={editingSaleId}
+        isOpen={Boolean(editingSaleId)}
+        onClose={() => setEditingSaleId(null)}
+        onSaved={fetchData}
+      />
 
       {/* Modal Tambah / Edit Piutang & Hutang */}
       <Modal

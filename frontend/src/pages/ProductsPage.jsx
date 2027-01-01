@@ -10,6 +10,8 @@ import {
   ArrowUpFromLine,
   ImagePlus,
   Loader2,
+  CheckCircle2,
+  TrendingDown,
 } from "lucide-react";
 import { request } from "@/utils/request";
 import { API_ENDPOINTS } from "@/utils/endpoints";
@@ -60,10 +62,11 @@ export default function ProductsPage() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [saving, setSaving] = useState(false);
 
-  // Batch & History Modal
+  // Batch & History (loaded inline inside Edit modal + standalone modal)
   const [batchModal, setBatchModal] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
-  const [batchData, setBatchData] = useState({ batches: [], movements: [] });
+  const [batchData, setBatchData] = useState({ batches: [], movements: [], summary: null });
+  const [batchLoading, setBatchLoading] = useState(false);
   const [batchTab, setBatchTab] = useState("batches");
   const [stockModal, setStockModal] = useState(null); // "in" | "out" | null
   const [stockForm, setStockForm] = useState({ qty: "", buy_price: "", date: new Date(), notes: "" });
@@ -117,8 +120,21 @@ export default function ProductsPage() {
     setFormModal(true);
   };
 
+  const loadBatchesForProduct = async (productId) => {
+    setBatchLoading(true);
+    try {
+      const res = await request.get(API_ENDPOINTS.PRODUCTS.BATCHES(productId), { include_empty: "true" });
+      setBatchData(res.data || { batches: [], movements: [], summary: null });
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
   const openEdit = (p) => {
     setEditing(p);
+    setSelectedProduct(p);
     setForm({
       name: p.name || "",
       sku: p.sku || "",
@@ -136,6 +152,7 @@ export default function ProductsPage() {
     setPhotoFile(null);
     setPhotoPreview(p.photo_url ? getAssetUrl(p.photo_url) : null);
     setFormModal(true);
+    loadBatchesForProduct(p.id);
   };
 
   const handleAddCategory = async () => {
@@ -213,12 +230,7 @@ export default function ProductsPage() {
   const openBatches = async (p) => {
     setSelectedProduct(p);
     setBatchModal(true);
-    try {
-      const res = await request.get(API_ENDPOINTS.PRODUCTS.BATCHES(p.id), { include_empty: "true" });
-      setBatchData(res.data || { batches: [], movements: [] });
-    } catch (err) {
-      toast.error(err.message);
-    }
+    loadBatchesForProduct(p.id);
   };
 
   const handleStockAdjust = async (e) => {
@@ -246,7 +258,7 @@ export default function ProductsPage() {
       }
       setStockModal(null);
       setStockForm({ qty: "", buy_price: "", date: new Date(), notes: "" });
-      openBatches(selectedProduct);
+      loadBatchesForProduct(selectedProduct.id);
       fetchProducts();
     } catch (err) {
       toast.error(err.message);
@@ -254,6 +266,154 @@ export default function ProductsPage() {
       setSaving(false);
     }
   };
+
+  const sum = batchData.summary || {};
+
+  const renderFifoSection = () => (
+    <div className="space-y-4">
+      {/* Emerald Batch Summary Card (Gambar 2) */}
+      <div className="rounded-2xl bg-[#1B4332] text-white p-4 space-y-1.5">
+        <p className="text-xs text-emerald-200">{selectedProduct?.name}</p>
+        <p className="text-2xl sm:text-3xl font-extrabold">
+          {sum.total_stock ?? selectedProduct?.stock ?? 0} {selectedProduct?.unit}
+        </p>
+        <p className="text-[11px] text-emerald-100/90">
+          {sum.active_batches ?? 0} batch aktif · Nilai {formatRupiah(sum.total_value || 0)} · HPP rata-rata{" "}
+          {formatRupiah(sum.avg_hpp || 0)}
+        </p>
+        <p className="text-[11px] text-emerald-200 flex items-center gap-1 pt-0.5">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Total stok = jumlah seluruh batch
+        </p>
+      </div>
+
+      {/* Notifikasi Total Akumulasi Barang Keluar */}
+      <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+            <TrendingDown className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-amber-900">Akumulasi Barang Keluar</p>
+            <p className="text-[11px] text-amber-700">Total keseluruhan stok keluar / terjual</p>
+          </div>
+        </div>
+        <span className="text-sm font-extrabold text-amber-900 shrink-0">
+          {sum.total_out_qty ?? 0} {selectedProduct?.unit}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setStockForm({ qty: "", buy_price: selectedProduct?.buy_price || "", date: new Date(), notes: "" });
+            setStockModal("in");
+          }}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-[#1B4332] hover:bg-emerald-100 text-xs font-bold transition"
+        >
+          <ArrowDownToLine className="w-4 h-4" />
+          + Stok Masuk
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setStockForm({ qty: "", buy_price: "", date: new Date(), notes: "" });
+            setStockModal("out");
+          }}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold transition"
+        >
+          <ArrowUpFromLine className="w-4 h-4" />
+          - Kurangi Stok
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+        <button
+          type="button"
+          onClick={() => setBatchTab("batches")}
+          className={`py-2 text-xs font-semibold rounded-lg transition ${
+            batchTab === "batches" ? "bg-[#1B4332] text-white" : "text-slate-600"
+          }`}
+        >
+          Rincian Batch (FIFO)
+        </button>
+        <button
+          type="button"
+          onClick={() => setBatchTab("movements")}
+          className={`py-2 text-xs font-semibold rounded-lg transition ${
+            batchTab === "movements" ? "bg-[#1B4332] text-white" : "text-slate-600"
+          }`}
+        >
+          Riwayat Masuk / Keluar
+        </button>
+      </div>
+
+      {batchLoading ? (
+        <SkeletonLoader rows={3} />
+      ) : batchTab === "batches" ? (
+        <div className="space-y-2.5">
+          {batchData.batches.length === 0 ? (
+            <p className="text-xs text-slate-400 text-center py-6">Belum ada batch stok</p>
+          ) : (
+            batchData.batches.map((b, idx) => (
+              <div
+                key={b.id}
+                className="p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs font-bold text-slate-800">{b.batch_code}</p>
+                    {idx === 0 && b.remaining_qty > 0 && (
+                      <Badge variant="success">Keluar duluan (FIFO)</Badge>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Masuk {formatDate(b.entry_date)} · Harga beli {formatRupiah(b.buy_price)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-bold text-slate-800">
+                    {b.remaining_qty}{" "}
+                    <span className="text-xs font-normal text-slate-400">
+                      / {b.initial_qty} {selectedProduct?.unit}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Sisa: {formatRupiah(b.remaining_qty * b.buy_price)}
+                  </p>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {batchData.movements.length === 0 ? (
+            <p className="text-xs text-slate-400 text-center py-6">Belum ada riwayat pergerakan stok</p>
+          ) : (
+            batchData.movements.map((m) => (
+              <div
+                key={m.id}
+                className="p-3 rounded-xl bg-slate-50 flex items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <p className="font-semibold text-slate-800">{m.reference_code || m.type}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {formatDateTime(m.movement_date)} · Saldo: {m.balance_after}
+                  </p>
+                  {m.notes && <p className="text-[11px] text-slate-400">{m.notes}</p>}
+                </div>
+                <span className={`font-bold ${m.qty_change >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                  {m.qty_change >= 0 ? `+${m.qty_change}` : m.qty_change} {selectedProduct?.unit}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -316,7 +476,11 @@ export default function ProductsPage() {
                 {products.map((p) => {
                   const isLow = Number(p.stock) <= Number(p.min_stock);
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/70 transition">
+                    <tr
+                      key={p.id}
+                      onClick={() => openEdit(p)}
+                      className="hover:bg-emerald-50/40 cursor-pointer transition"
+                    >
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-3">
                           <div className="w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden shrink-0">
@@ -356,7 +520,7 @@ export default function ProductsPage() {
                           </p>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-center">
+                      <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => openBatches(p)}
@@ -368,7 +532,7 @@ export default function ProductsPage() {
                           </Badge>
                         </button>
                       </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -641,6 +805,18 @@ export default function ProductsPage() {
               </button>
             </div>
           </div>
+
+          {editing && (
+            <div className="pt-5 mt-5 border-t border-slate-200 space-y-3">
+              <div>
+                <h4 className="text-sm font-bold text-slate-800">Rincian Batch, Stok FIFO & Riwayat</h4>
+                <p className="text-[11px] text-slate-500">
+                  Kelola stok masuk/keluar FIFO langsung dari halaman edit barang ini.
+                </p>
+              </div>
+              {renderFifoSection()}
+            </div>
+          )}
         </form>
       </Modal>
 
@@ -649,124 +825,9 @@ export default function ProductsPage() {
         isOpen={batchModal}
         onClose={() => setBatchModal(false)}
         title={`Stok per Batch — ${selectedProduct?.name || ""}`}
-        subtitle={`Total Stok: ${selectedProduct?.stock || 0} ${selectedProduct?.unit || ""}`}
         size="lg"
       >
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setStockForm({ qty: "", buy_price: selectedProduct?.buy_price || "", date: new Date(), notes: "" });
-                setStockModal("in");
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-[#1B4332] hover:bg-emerald-100 text-xs font-bold transition"
-            >
-              <ArrowDownToLine className="w-4 h-4" />
-              Stok Masuk
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setStockForm({ qty: "", buy_price: "", date: new Date(), notes: "" });
-                setStockModal("out");
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold transition"
-            >
-              <ArrowUpFromLine className="w-4 h-4" />
-              Kurangi Stok
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setBatchTab("batches")}
-              className={`py-2 text-xs font-semibold rounded-lg transition ${
-                batchTab === "batches" ? "bg-[#1B4332] text-white" : "text-slate-600"
-              }`}
-            >
-              Rincian Batch (FIFO)
-            </button>
-            <button
-              type="button"
-              onClick={() => setBatchTab("movements")}
-              className={`py-2 text-xs font-semibold rounded-lg transition ${
-                batchTab === "movements" ? "bg-[#1B4332] text-white" : "text-slate-600"
-              }`}
-            >
-              Riwayat Masuk / Keluar
-            </button>
-          </div>
-
-          {batchTab === "batches" ? (
-            <div className="space-y-2.5">
-              {batchData.batches.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-6">Belum ada batch stok</p>
-              ) : (
-                batchData.batches.map((b, idx) => (
-                  <div
-                    key={b.id}
-                    className="p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="text-xs font-bold text-slate-800">{b.batch_code}</p>
-                        {idx === 0 && b.remaining_qty > 0 && (
-                          <Badge variant="success">Keluar duluan (FIFO)</Badge>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Masuk {formatDate(b.entry_date)} · Harga beli {formatRupiah(b.buy_price)}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm font-bold text-slate-800">
-                        {b.remaining_qty}{" "}
-                        <span className="text-xs font-normal text-slate-400">
-                          / {b.initial_qty} {selectedProduct?.unit}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        Sisa: {formatRupiah(b.remaining_qty * b.buy_price)}
-                      </p>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {batchData.movements.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-6">Belum ada riwayat pergerakan stok</p>
-              ) : (
-                batchData.movements.map((m) => (
-                  <div
-                    key={m.id}
-                    className="p-3 rounded-xl bg-slate-50 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div>
-                      <p className="font-semibold text-slate-800">
-                        {m.reference_code || m.type}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {formatDateTime(m.movement_date)} · Saldo: {m.balance_after}
-                      </p>
-                      {m.notes && <p className="text-[11px] text-slate-400">{m.notes}</p>}
-                    </div>
-                    <span
-                      className={`font-bold ${
-                        m.qty_change >= 0 ? "text-emerald-600" : "text-rose-600"
-                      }`}
-                    >
-                      {m.qty_change >= 0 ? `+${m.qty_change}` : m.qty_change} {selectedProduct?.unit}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-        </div>
+        {renderFifoSection()}
       </Modal>
 
       {/* Stock In/Out Modal */}
