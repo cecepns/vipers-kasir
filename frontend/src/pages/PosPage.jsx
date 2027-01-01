@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   WifiOff,
   CloudUpload,
+  Store,
 } from "lucide-react";
 import { request } from "@/utils/request";
 import { API_ENDPOINTS } from "@/utils/endpoints";
@@ -28,6 +29,7 @@ import QuickDateInput from "@/components/ui/QuickDateInput";
 import Modal from "@/components/ui/Modal";
 import SkeletonLoader from "@/components/ui/SkeletonLoader";
 import EmptyState from "@/components/ui/EmptyState";
+import EditInvoiceModal from "@/components/EditInvoiceModal";
 
 const EMPTY_TAB = () => ({
   items: [],
@@ -66,13 +68,21 @@ export default function PosPage() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Receipt Modal
+  // Receipt Modal & Editable Store Name
   const [receiptSale, setReceiptSale] = useState(null);
   const [waPhone, setWaPhone] = useState("");
+  const [storeInfo, setStoreInfo] = useState(() => {
+    try {
+      const saved = localStorage.getItem("vipers_store_info");
+      return saved ? JSON.parse(saved) : { store_name: "Vipers Kasir", store_address: "", store_phone: "" };
+    } catch {
+      return { store_name: "Vipers Kasir", store_address: "", store_phone: "" };
+    }
+  });
+  const [editingStore, setEditingStore] = useState(false);
 
   // Edit Invoice Modal
   const [editModal, setEditModal] = useState(false);
-  const [editForm, setEditForm] = useState({ sale_date: new Date(), customer_id: null, items: [] });
 
   const currentCart = tabs[activeTab];
 
@@ -90,11 +100,21 @@ export default function PosPage() {
         return;
       }
 
-      const [prodRes, catRes, custRes] = await Promise.all([
+      const [prodRes, catRes, custRes, setRes] = await Promise.all([
         request.get(API_ENDPOINTS.PRODUCTS.LIST, { limit: 100, is_active: 1, search: debouncedSearch, category_id: categoryFilter || "" }),
         request.get(API_ENDPOINTS.CATEGORIES.LIST, { limit: 100 }),
         request.get(API_ENDPOINTS.CUSTOMERS.LIST, { limit: 100 }),
+        request.get(API_ENDPOINTS.SETTINGS).catch(() => null),
       ]);
+      if (setRes?.data?.store_name) {
+        const info = {
+          store_name: setRes.data.store_name || "Vipers Kasir",
+          store_address: setRes.data.store_address || "",
+          store_phone: setRes.data.store_phone || "",
+        };
+        setStoreInfo(info);
+        localStorage.setItem("vipers_store_info", JSON.stringify(info));
+      }
       const prods = prodRes.data || [];
       const cats = catRes.data || [];
       const custs = custRes.data || [];
@@ -315,32 +335,21 @@ export default function PosPage() {
 
   const openEditInvoice = () => {
     if (!receiptSale) return;
-    setEditForm({
-      sale_date: new Date(receiptSale.sale_date),
-      customer_id: receiptSale.customer_id || null,
-      items: (receiptSale.items || []).map((i) => ({ ...i })),
-    });
     setEditModal(true);
   };
 
-  const handleSaveEditInvoice = async (e) => {
+  const handleSaveStoreInfo = async (e) => {
     e.preventDefault();
-    setSaving(true);
+    localStorage.setItem("vipers_store_info", JSON.stringify(storeInfo));
     try {
-      await request.put(API_ENDPOINTS.SALES.UPDATE(receiptSale.id), {
-        sale_date: editForm.sale_date,
-        customer_id: editForm.customer_id,
-        items: editForm.items.filter((i) => i.qty > 0),
-      });
-      toast.success("Faktur penjualan diperbarui");
-      const detail = await request.get(API_ENDPOINTS.SALES.DETAIL(receiptSale.id));
-      setReceiptSale(detail.data);
-      setEditModal(false);
-      loadMaster();
+      if (navigator.onLine) {
+        await request.put(API_ENDPOINTS.SETTINGS, storeInfo);
+      }
+      toast.success("Nama & info toko di struk diperbarui!");
+      setEditingStore(false);
     } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setSaving(false);
+      toast.success("Disimpan secara lokal untuk struk");
+      setEditingStore(false);
     }
   };
 
@@ -774,8 +783,14 @@ export default function PosPage() {
               className="p-4 rounded-2xl border border-dashed border-slate-300 bg-white text-xs space-y-2"
             >
               <div className="text-center border-b border-dashed border-slate-200 pb-2">
-                <h4 className="font-bold text-sm text-slate-800">Vipers Kasir</h4>
-                <p className="text-[11px] text-slate-500">{receiptSale.invoice_number}</p>
+                <h4 className="font-bold text-sm text-slate-800">{storeInfo.store_name || "Vipers Kasir"}</h4>
+                {storeInfo.store_address && (
+                  <p className="text-[10px] text-slate-500">{storeInfo.store_address}</p>
+                )}
+                {storeInfo.store_phone && (
+                  <p className="text-[10px] text-slate-500">Telp: {storeInfo.store_phone}</p>
+                )}
+                <p className="text-[11px] text-slate-500 mt-1">{receiptSale.invoice_number}</p>
               </div>
               <div className="flex justify-between text-[11px] text-slate-600">
                 <span>Tanggal</span>
@@ -832,6 +847,61 @@ export default function PosPage() {
               />
             </div>
 
+            {editingStore ? (
+              <form onSubmit={handleSaveStoreInfo} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Store className="w-3.5 h-3.5 text-[#1B4332]" />
+                  Edit Header Struk Toko
+                </p>
+                <input
+                  type="text"
+                  value={storeInfo.store_name ?? ""}
+                  onChange={(e) => setStoreInfo({ ...storeInfo, store_name: e.target.value })}
+                  placeholder="Nama Toko"
+                  required
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                />
+                <input
+                  type="text"
+                  value={storeInfo.store_address ?? ""}
+                  onChange={(e) => setStoreInfo({ ...storeInfo, store_address: e.target.value })}
+                  placeholder="Alamat Toko (opsional)"
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                />
+                <input
+                  type="text"
+                  value={storeInfo.store_phone ?? ""}
+                  onChange={(e) => setStoreInfo({ ...storeInfo, store_phone: e.target.value })}
+                  placeholder="No. Telp / WA Toko (opsional)"
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingStore(false)}
+                    className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-200 rounded-lg"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 text-xs font-bold text-white bg-[#1B4332] rounded-lg"
+                  >
+                    Simpan Nama Toko
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditingStore(true)}
+                className="w-full py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5"
+              >
+                <Store className="w-3.5 h-3.5 text-[#1B4332]" />
+                Edit Nama Toko di Struk
+              </button>
+            )}
+
             <div className="space-y-2">
               {!receiptSale.is_offline && (
                 <button
@@ -844,7 +914,7 @@ export default function PosPage() {
                 </button>
               )}
               <a
-                href={buildWhatsAppReceiptUrl(receiptSale, "Vipers Kasir", waPhone)}
+                href={buildWhatsAppReceiptUrl(receiptSale, storeInfo.store_name || "Vipers Kasir", waPhone)}
                 target="_blank"
                 rel="noreferrer"
                 className="w-full py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-white text-xs font-bold flex items-center justify-center gap-2"
@@ -865,77 +935,19 @@ export default function PosPage() {
         )}
       </Modal>
 
-      {/* Edit Faktur Modal */}
-      <Modal
+      {/* Edit Faktur Modal (menggunakan QuickDateInput) */}
+      <EditInvoiceModal
+        saleId={receiptSale?.id}
         isOpen={editModal}
         onClose={() => setEditModal(false)}
-        title={`Edit Faktur ${receiptSale?.invoice_number || ""}`}
-      >
-        <form onSubmit={handleSaveEditInvoice} className="space-y-4">
-          <DatePickerInput
-            label="Tanggal Faktur"
-            selected={editForm.sale_date}
-            onChange={(date) => setEditForm({ ...editForm, sale_date: date })}
-            showTimeSelect
-          />
-          <SelectDropdown
-            label="Pelanggan"
-            options={customerOptions}
-            value={editForm.customer_id}
-            onChange={(val) => setEditForm({ ...editForm, customer_id: val })}
-          />
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-slate-600">Barang (0 = hapus baris)</p>
-            {editForm.items.map((item, idx) => (
-              <div key={item.id || idx} className="p-3 rounded-xl bg-slate-50 flex items-center justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-slate-800 truncate">{item.product_name}</p>
-                  <input
-                    type="number"
-                    value={item.unit_price}
-                    onChange={(e) => {
-                      const next = [...editForm.items];
-                      next[idx].unit_price = Number(e.target.value) || 0;
-                      setEditForm({ ...editForm, items: next });
-                    }}
-                    className="mt-1 w-28 px-2 py-1 text-xs bg-white border border-slate-200 rounded-lg"
-                  />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="number"
-                    min="0"
-                    value={item.qty}
-                    onChange={(e) => {
-                      const next = [...editForm.items];
-                      next[idx].qty = Math.max(0, Number(e.target.value) || 0);
-                      setEditForm({ ...editForm, items: next });
-                    }}
-                    className="w-16 px-2 py-1.5 text-xs text-center font-bold bg-white border border-slate-200 rounded-lg"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setEditModal(false)}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#1B4332] rounded-xl flex items-center gap-1.5"
-            >
-              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Simpan Perubahan
-            </button>
-          </div>
-        </form>
-      </Modal>
+        onSaved={async () => {
+          if (receiptSale?.id) {
+            const detail = await request.get(API_ENDPOINTS.SALES.DETAIL(receiptSale.id));
+            setReceiptSale(detail.data);
+          }
+          loadMaster();
+        }}
+      />
 
       {/* Antrian Transaksi Offline (SQLite) */}
       <Modal

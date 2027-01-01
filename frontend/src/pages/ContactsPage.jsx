@@ -155,7 +155,11 @@ export default function ContactsPage({ type = "customers" }) {
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {items.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/70 transition">
+                  <tr
+                    key={item.id}
+                    onClick={() => openEdit(item)}
+                    className="hover:bg-emerald-50/40 cursor-pointer transition"
+                  >
                     <td className="py-3 px-3">
                       <p className="font-semibold text-slate-800">{item.name}</p>
                       {item.notes && <p className="text-xs text-slate-400 truncate max-w-xs">{item.notes}</p>}
@@ -180,7 +184,7 @@ export default function ContactsPage({ type = "customers" }) {
                         "-"
                       )}
                     </td>
-                    <td className="py-3 px-3 text-right">
+                    <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
