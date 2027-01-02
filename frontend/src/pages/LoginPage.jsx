@@ -119,22 +119,20 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setAuthType("password")}
-                className={`px-2.5 py-1 rounded-lg font-semibold transition ${
-                  authType === "password"
+                className={`px-2.5 py-1 rounded-lg font-semibold transition ${authType === "password"
                     ? "bg-emerald-50 text-[#1B4332]"
                     : "text-slate-400 hover:text-slate-600"
-                }`}
+                  }`}
               >
                 Password
               </button>
               <button
                 type="button"
                 onClick={() => setAuthType("pin")}
-                className={`px-2.5 py-1 rounded-lg font-semibold transition ${
-                  authType === "pin"
+                className={`px-2.5 py-1 rounded-lg font-semibold transition ${authType === "pin"
                     ? "bg-emerald-50 text-[#1B4332]"
                     : "text-slate-400 hover:text-slate-600"
-                }`}
+                  }`}
               >
                 PIN
               </button>
@@ -187,12 +185,7 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-100 text-[11px] text-emerald-800">
-          <p className="font-semibold">Akun Demo Default:</p>
-          <p>
-            Username: <strong>owner</strong> · Password: <strong>password123</strong> · PIN: <strong>123456</strong>
-          </p>
-        </div>
+
       </div>
 
       {/* Floating PWA Install Button */}
